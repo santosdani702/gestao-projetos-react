@@ -1,20 +1,17 @@
+import { useProjetos } from './ProjetosContext'
 import { useEffect, useState } from 'react'
+import { Project, Task } from './models'
+import type {
+  IProjeto as Projeto,
+  ITarefa as Tarefa,
+  Status,
+  Prioridade
+} from './models'
 import './App.css'
 
 const API_URL = 'http://localhost:3001/projetos'
 
-interface Tarefa {
-  id: number
-  titulo: string
-  prioridade: 'Alta' | 'Média' | 'Baixa'
-  concluida: boolean
-}
 
-interface Projeto {
-  id: string
-  nome: string
-  tarefas: Tarefa[]
-}
 
 async function pedidoAPI<T>(
   url: string,
@@ -42,19 +39,52 @@ async function pedidoAPI<T>(
   return resposta.json()
 }
 
+function calcularProgresso(tarefas: Tarefa[]) {
+  if (tarefas.length === 0) return 0
+
+  return Math.round(
+    tarefas.filter(t => t.concluida).length /
+    tarefas.length * 100
+  )
+}
+
+function dataValida(valor: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false
+
+  const data = new Date(valor + 'T00:00:00Z')
+
+  return !Number.isNaN(data.getTime()) &&
+    data.toISOString().slice(0, 10) === valor
+}
+
 function App() {
-  const [projetos, setProjetos] = useState<Projeto[]>([])
+  const { projetos, setProjetos } = useProjetos()
   const [nome, setNome] = useState('')
+  const [descricao, setDescricao] = useState('')
   const [tituloTarefa, setTituloTarefa] = useState('')
+  const [descricaoTarefa, setDescricaoTarefa] = useState('')
+  const [dataConclusao, setDataConclusao] = useState('')
   const [prioridade, setPrioridade] =
-    useState<Tarefa['prioridade']>('Média')
+    useState<Prioridade>('Média')
   const [projetoSelecionado, setProjetoSelecionado] = useState('')
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState(true)
 
   useEffect(() => {
     pedidoAPI<Projeto[]>(API_URL)
-      .then(dados => setProjetos(dados))
+      .then(dados => {
+        setProjetos(dados.map(p => ({
+          ...p,
+          descricao: p.descricao ?? '',
+          tarefas: p.tarefas.map(t => ({
+            ...t,
+            descricao: t.descricao ?? '',
+            dataConclusao: t.dataConclusao ?? '',
+            status: t.status ??
+              (t.concluida ? 'Concluída' : 'Pendente')
+          }))
+        })))
+      })
       .catch(() => {
         setErro('Não foi possível consultar a API.')
       })
@@ -76,16 +106,16 @@ function App() {
   }
 
   async function adicionarProjeto() {
-    if (!nome.trim()) return
+    if (!nome.trim() || !descricao.trim()) {
+      setErro('Preencha o nome e a descrição do projeto.')
+      return
+    }
 
     await executar(async () => {
       const novoProjeto = await pedidoAPI<Projeto>(
         API_URL,
         'POST',
-        {
-          nome: nome.trim(),
-          tarefas: []
-        }
+       new Project(nome.trim(), descricao.trim())
       )
 
       setProjetos(anteriores => [
@@ -94,6 +124,7 @@ function App() {
       ])
 
       setNome('')
+      setDescricao('')
     })
   }
 
@@ -120,12 +151,25 @@ function App() {
       projeto.nome
     )
 
-    if (!novoNome?.trim()) return
+    if (novoNome === null) return
+
+    const novaDescricao = window.prompt(
+      'Nova descrição do projeto:',
+      projeto.descricao
+    )
+
+    if (novaDescricao === null) return
+
+    if (!novoNome.trim() || !novaDescricao.trim()) {
+      setErro('O nome e a descrição são obrigatórios.')
+      return
+    }
 
     await executar(async () => {
       await atualizarProjeto({
         ...projeto,
-        nome: novoNome.trim()
+        nome: novoNome.trim(),
+        descricao: novaDescricao.trim()
       })
     })
   }
@@ -152,7 +196,15 @@ function App() {
   }
 
   async function adicionarTarefa() {
-    if (!tituloTarefa.trim() || !projetoSelecionado) return
+    if (
+      !tituloTarefa.trim() ||
+      !descricaoTarefa.trim() ||
+      !dataValida(dataConclusao) ||
+      !projetoSelecionado
+    ) {
+      setErro('Preencha todos os campos da tarefa com dados válidos.')
+      return
+    }
 
     const projeto = projetos.find(
       p => p.id === projetoSelecionado
@@ -160,13 +212,12 @@ function App() {
 
     if (!projeto) return
 
-    const novaTarefa: Tarefa = {
-      id: Date.now(),
-      titulo: tituloTarefa.trim(),
-      prioridade,
-      concluida: false
-    }
-
+   const novaTarefa = new Task(
+  tituloTarefa.trim(),
+  descricaoTarefa.trim(),
+  dataConclusao,
+  prioridade
+)
     await executar(async () => {
       await atualizarProjeto({
         ...projeto,
@@ -174,6 +225,8 @@ function App() {
       })
 
       setTituloTarefa('')
+      setDescricaoTarefa('')
+      setDataConclusao('')
     })
   }
 
@@ -192,14 +245,42 @@ function App() {
       tarefa.titulo
     )
 
-    if (!novoTitulo?.trim()) return
+    if (novoTitulo === null) return
+
+    const novaDescricao = window.prompt(
+      'Nova descrição da tarefa:',
+      tarefa.descricao
+    )
+
+    if (novaDescricao === null) return
+
+    const novaData = window.prompt(
+      'Nova data de conclusão (AAAA-MM-DD):',
+      tarefa.dataConclusao
+    )
+
+    if (novaData === null) return
+
+    if (
+      !novoTitulo.trim() ||
+      !novaDescricao.trim() ||
+      !dataValida(novaData)
+    ) {
+      setErro('Introduza dados válidos para a tarefa.')
+      return
+    }
 
     await executar(async () => {
       await atualizarProjeto({
         ...projeto,
         tarefas: projeto.tarefas.map(t =>
           t.id === tarefaId
-            ? { ...t, titulo: novoTitulo.trim() }
+            ? {
+                ...t,
+                titulo: novoTitulo.trim(),
+                descricao: novaDescricao.trim(),
+                dataConclusao: novaData
+              }
             : t
         )
       })
@@ -225,9 +306,10 @@ function App() {
     })
   }
 
-  async function concluirTarefa(
+  async function alterarStatus(
     projetoId: string,
-    tarefaId: number
+    tarefaId: number,
+    status: Status
   ) {
     const projeto = projetos.find(p => p.id === projetoId)
     if (!projeto) return
@@ -237,7 +319,11 @@ function App() {
         ...projeto,
         tarefas: projeto.tarefas.map(t =>
           t.id === tarefaId
-            ? { ...t, concluida: !t.concluida }
+            ? {
+                ...t,
+                status,
+                concluida: status === 'Concluída'
+              }
             : t
         )
       })
@@ -245,28 +331,33 @@ function App() {
   }
 
   const totalProjetos = projetos.length
-
-  const todasTarefas = projetos.flatMap(
-    projeto => projeto.tarefas
-  )
-
+  const todasTarefas = projetos.flatMap(p => p.tarefas)
   const totalTarefas = todasTarefas.length
 
   const tarefasConcluidas = todasTarefas.filter(
-    tarefa => tarefa.concluida
+    t => t.concluida
   ).length
 
-  const tarefasPendentes = totalTarefas - tarefasConcluidas
+  const tarefasPendentes = todasTarefas.filter(
+    t => t.status === 'Pendente'
+  ).length
 
-  const progresso = totalTarefas === 0
-    ? 0
-    : Math.round((tarefasConcluidas / totalTarefas) * 100)
+  const tarefasEmProgresso = todasTarefas.filter(
+    t => t.status === 'Em progresso'
+  ).length
+
+  const progresso = calcularProgresso(todasTarefas)
 
   return (
     <main>
       <h1>Sistema de Gestão de Projetos</h1>
 
-      {erro && <p role="alert">{erro}</p>}
+      {erro && (
+        <p role="alert" style={{ color: 'red' }}>
+          {erro}
+        </p>
+      )}
+
       {ocupado && <p>A comunicar com a API...</p>}
 
       <h2>Dashboard</h2>
@@ -276,6 +367,7 @@ function App() {
         <p>Total de tarefas: {totalTarefas}</p>
         <p>Tarefas concluídas: {tarefasConcluidas}</p>
         <p>Tarefas pendentes: {tarefasPendentes}</p>
+        <p>Tarefas em progresso: {tarefasEmProgresso}</p>
         <p>Progresso geral: {progresso}%</p>
 
         <progress value={progresso} max={100} />
@@ -287,6 +379,12 @@ function App() {
         placeholder="Nome do projeto"
         value={nome}
         onChange={e => setNome(e.target.value)}
+      />
+
+      <textarea
+        placeholder="Descrição do projeto"
+        value={descricao}
+        onChange={e => setDescricao(e.target.value)}
       />
 
       <button
@@ -304,10 +402,25 @@ function App() {
         onChange={e => setTituloTarefa(e.target.value)}
       />
 
+      <textarea
+        placeholder="Descrição da tarefa"
+        value={descricaoTarefa}
+        onChange={e => setDescricaoTarefa(e.target.value)}
+      />
+
+      <label>
+        Data prevista de conclusão:
+        <input
+          type="date"
+          value={dataConclusao}
+          onChange={e => setDataConclusao(e.target.value)}
+        />
+      </label>
+
       <select
         value={prioridade}
         onChange={e =>
-          setPrioridade(e.target.value as Tarefa['prioridade'])
+          setPrioridade(e.target.value as Prioridade)
         }
       >
         <option value="Alta">Alta</option>
@@ -340,6 +453,17 @@ function App() {
       {projetos.map(projeto => (
         <section key={projeto.id}>
           <h3>{projeto.nome}</h3>
+          <p>{projeto.descricao}</p>
+
+          <p>Total de tarefas: {projeto.tarefas.length}</p>
+          <p>
+            Progresso: {calcularProgresso(projeto.tarefas)}%
+          </p>
+
+          <progress
+            value={calcularProgresso(projeto.tarefas)}
+            max={100}
+          />
 
           <button
             disabled={ocupado}
@@ -356,13 +480,50 @@ function App() {
           </button>
 
           {projeto.tarefas.map(tarefa => (
-            <p key={tarefa.id}>
-              {tarefa.titulo} — {tarefa.prioridade}{' '}
+            <div
+              key={tarefa.id}
+              style={{
+                borderLeft: `4px solid ${
+                  tarefa.concluida
+                    ? '#28a745'
+                    : tarefa.status === 'Em progresso'
+                      ? '#e5a000'
+                      : '#3265b8'
+                }`,
+                padding: '12px',
+                marginTop: '15px'
+              }}
+            >
+              <h4>{tarefa.titulo}</h4>
+              <p>{tarefa.descricao}</p>
+              <p>Prioridade: {tarefa.prioridade}</p>
+              <p>Data prevista: {tarefa.dataConclusao || 'Não definida'}</p>
+              <p>Status: {tarefa.status}</p>
+
+              <select
+                disabled={ocupado}
+                value={tarefa.status}
+                onChange={e =>
+                  alterarStatus(
+                    projeto.id,
+                    tarefa.id,
+                    e.target.value as Status
+                  )
+                }
+              >
+                <option value="Pendente">Pendente</option>
+                <option value="Em progresso">Em progresso</option>
+                <option value="Concluída">Concluída</option>
+              </select>
 
               <button
                 disabled={ocupado}
                 onClick={() =>
-                  concluirTarefa(projeto.id, tarefa.id)
+                  alterarStatus(
+                    projeto.id,
+                    tarefa.id,
+                    tarefa.concluida ? 'Pendente' : 'Concluída'
+                  )
                 }
               >
                 {tarefa.concluida ? 'Reabrir' : 'Concluir'}
@@ -387,7 +548,7 @@ function App() {
               </button>
 
               {tarefa.concluida && ' ✅'}
-            </p>
+            </div>
           ))}
         </section>
       ))}

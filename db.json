@@ -7,8 +7,19 @@
     },
     {
       "nome": "Desenvolvimento de Website.",
-      "tarefas": [],
-      "id": "9yupkYHBEOI"
+      "tarefas": [
+        {
+          "id": 1796055679498,
+          "titulo": "Criar página inicial",
+          "descricao": "Desenvover a interface do website",
+          "dataConclusao": "2026-10-12",
+          "prioridade": "Alta",
+          "status": "Concluída",
+          "concluida": true
+        }
+      ],
+      "id": "9yupkYHBEOI",
+      "descricao": ""
     }
   ],
   "$schema": "./node_modules/json-server/schema.json"
