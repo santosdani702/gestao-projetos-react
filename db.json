@@ -1,0 +1,15 @@
+{
+  "projetos": [
+    {
+      "nome": "Projeto API",
+      "tarefas": [],
+      "id": "z2k8eHxa4pk"
+    },
+    {
+      "nome": "Desenvolvimento de Website.",
+      "tarefas": [],
+      "id": "9yupkYHBEOI"
+    }
+  ],
+  "$schema": "./node_modules/json-server/schema.json"
+}
